@@ -1,9 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.0] - 2026-12-02
 
 ### Fixed
 
+- The `http` transport no longer returns empty responses or logs `anyio.ClosedResourceError` when several clients or a reverse proxy send requests at the same time ([#21](https://github.com/ntk148v/alertmanager-mcp-server/issues/21)).
 - **Docker image crashes on startup with `No module named 'mcp.server.fastmcp'`** ([#18](https://github.com/ntk148v/alertmanager-mcp-server/issues/18)). The Dockerfile used `uv pip install`, which ignores `uv.lock`, so the image got mcp 2.x. Changes:
   - The server is ported to mcp 2.x (`MCPServer` replaces `FastMCP`). The dependency is now `mcp[cli]>=2.3.0,<3`.
   - The Dockerfile installs from the lockfile with `uv sync --frozen`.
@@ -14,6 +15,14 @@
 ### Changed
 
 - The `http` and `sse` transports enable DNS rebinding protection (Host/Origin header check) when they bind to a loopback address (`127.0.0.1`, `localhost`, `::1`). This is the same rule as the mcp SDK.
+
+## [1.3.1] - 2026-10-23
+
+### Fixed
+
+- The dependency is pinned to `mcp[cli]<2`, and the Docker image installs the locked versions from `uv.lock` ([#19](https://github.com/ntk148v/alertmanager-mcp-server/pull/19)).
+
+## [1.3.0] - 2026-10-21
 
 ### Security
 
