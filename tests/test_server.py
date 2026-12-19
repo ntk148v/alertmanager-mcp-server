@@ -398,6 +398,16 @@ async def test_get_silences_pagination_empty_results(mock_make_request):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["get_silences", "get_alerts", "get_alert_groups"])
+async def test_list_tools_return_request_error(mock_make_request, tool):
+    """A failed request must reach the caller, not crash the pagination."""
+    mock_make_request.return_value = {"error": "connection refused"}
+
+    result = await getattr(server, tool)()
+    assert result == {"error": "connection refused"}
+
+
+@pytest.mark.asyncio
 async def test_get_alerts_pagination_default(mock_make_request):
     """Test get_alerts with default pagination (10 items)"""
     # Create 25 mock alerts

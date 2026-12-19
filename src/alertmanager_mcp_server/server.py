@@ -306,6 +306,11 @@ def paginate_results(items: List[Any], count: int, offset: int) -> Dict[str, Any
         - data: List of items for the current page
         - pagination: Metadata including total, offset, count, requested_count, and has_more
     """
+    # make_request returns a dict instead of a list when the request failed.
+    # Return it unchanged so the caller sees the reason.
+    if isinstance(items, dict):
+        return items
+
     total = len(items)
     end_index = offset + count
     paginated_items = items[offset:end_index]
