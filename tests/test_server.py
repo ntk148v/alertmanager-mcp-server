@@ -408,6 +408,19 @@ async def test_list_tools_return_request_error(mock_make_request, tool):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool, example", [
+    ("get_alerts", 'alertname=~".*CPU.*"'),
+    ("get_silences", 'alertname="HighCPU"'),
+])
+async def test_filter_syntax_is_in_tool_schema(tool, example):
+    """Clients see the schema, not the docstring, so the syntax must be there."""
+    tools = {t.name: t for t in await server.mcp.list_tools()}
+    description = tools[tool].input_schema["properties"]["filter"]["description"]
+    assert example in description
+    assert "double quotes" in description
+
+
+@pytest.mark.asyncio
 async def test_get_alerts_pagination_default(mock_make_request):
     """Test get_alerts with default pagination (10 items)"""
     # Create 25 mock alerts

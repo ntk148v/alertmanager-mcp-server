@@ -7,13 +7,14 @@ import signal
 import sys
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, List
+from typing import Annotated, Any, Dict, Optional, List
 
 from mcp.server import Server
 from mcp.server.mcpserver import MCPServer
 from mcp.server.sse import SseServerTransport
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import Field
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response
@@ -328,6 +329,19 @@ def paginate_results(items: List[Any], count: int, offset: int) -> Dict[str, Any
     }
 
 
+# Alertmanager treats single quotes as part of the value, so alertname='HighCPU'
+# finds nothing and returns no error.
+ALERT_FILTER_HELP = (
+    "One label matcher, with the value in double quotes. Operators: =, !=, =~, !~. "
+    'Examples: alertname="HighCPU", alertname=~".*CPU.*"'
+)
+SILENCE_FILTER_HELP = (
+    "One label matcher, with the value in double quotes. It is compared with the "
+    "matchers of each silence as they were written, so a regex does not search: "
+    'alertname="HighCPU" finds silences that have exactly this matcher.'
+)
+
+
 @mcp.tool(description="Get current status of an Alertmanager instance and its cluster")
 async def get_status():
     """Get current status of an Alertmanager instance and its cluster
@@ -354,7 +368,7 @@ async def get_receivers():
 
 
 @mcp.tool(description="Get list of all silences")
-async def get_silences(filter: Optional[str] = None,
+async def get_silences(filter: Annotated[Optional[str], Field(description=SILENCE_FILTER_HELP)] = None,
                        count: int = DEFAULT_SILENCE_PAGE,
                        offset: int = 0):
     """Get list of all silences
@@ -362,7 +376,7 @@ async def get_silences(filter: Optional[str] = None,
     Parameters
     ----------
     filter
-        Filtering query (e.g. alertname=~'.*CPU.*')"),
+        Label matcher (e.g. alertname="HighCPU"). See SILENCE_FILTER_HELP.
     count
         Number of silences to return per page (default: 10, max: 50).
     offset
@@ -456,7 +470,7 @@ async def delete_silence(silence_id: str):
 
 
 @mcp.tool(description="Get a list of alerts")
-async def get_alerts(filter: Optional[str] = None,
+async def get_alerts(filter: Annotated[Optional[str], Field(description=ALERT_FILTER_HELP)] = None,
                      silenced: Optional[bool] = None,
                      inhibited: Optional[bool] = None,
                      active: Optional[bool] = None,
@@ -467,7 +481,7 @@ async def get_alerts(filter: Optional[str] = None,
     Params
     ------
     filter
-        Filtering query (e.g. alertname=~'.*CPU.*')"),
+        Label matcher (e.g. alertname=~".*CPU.*"). See ALERT_FILTER_HELP.
     silenced
         If true, include silenced alerts.
     inhibited
