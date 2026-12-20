@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import importlib
 import pytest
 import pytest_asyncio
+import requests
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import alertmanager_mcp_server.server as server
@@ -39,6 +40,58 @@ def test_make_request_http_error(mock_request):
     mock_request.return_value = mock_response
     with pytest.raises(Exception):
         server.make_request(method="GET", route="/api/v2/status")
+
+
+def _http_error(status, reason):
+    response = requests.Response()
+    response.status_code = status
+    response.reason = reason
+    response.url = "http://user:secret@am.internal:9093/api/v2/alerts?filter=secret"
+    response._content = b'"bad matcher format: secret"'
+    return response
+
+
+@pytest.mark.parametrize("outcome, message", [
+    (_http_error(400, "Bad Request"),
+     "Alertmanager rejected the request (400 Bad Request)"),
+    (_http_error(503, "Service Unavailable"),
+     "Alertmanager rejected the request (503 Service Unavailable)"),
+    (_http_error(499, None),
+     "Alertmanager rejected the request (499)"),
+    (requests.exceptions.ConnectionError("http://user:secret@am.internal"),
+     "Unable to connect to Alertmanager"),
+    (requests.exceptions.ConnectTimeout("http://user:secret@am.internal"),
+     "Unable to connect to Alertmanager"),
+    (requests.exceptions.ReadTimeout("http://user:secret@am.internal"),
+     "Request to Alertmanager timed out"),
+    (requests.exceptions.JSONDecodeError("secret", "secret", 0),
+     "Alertmanager returned an invalid response"),
+    (requests.exceptions.InvalidURL("http://user:secret@am.internal"),
+     "Request to Alertmanager failed"),
+])
+@patch("alertmanager_mcp_server.server.requests.request")
+def test_make_request_sanitizes_errors(mock_request, caplog, outcome, message):
+    """Neither the client nor the log may get URLs, queries or credentials."""
+    mock_request.side_effect = [outcome]
+
+    result = server.make_request(method="GET", route="/api/v2/alerts")
+
+    assert result == {"error": message}
+    assert "GET '/api/v2/alerts' failed" in caplog.text
+    assert "secret" not in caplog.text
+    assert "am.internal" not in caplog.text
+
+
+@patch("alertmanager_mcp_server.server.requests.request")
+def test_make_request_logs_root_cause(mock_request, caplog):
+    """The log keeps the operating system's reason for a failed connection."""
+    error = requests.exceptions.ConnectionError("http://user:secret@am.internal")
+    error.__context__ = ConnectionRefusedError(111, "Connection refused")
+    mock_request.side_effect = error
+
+    server.make_request(method="GET", route="/api/v2/alerts")
+
+    assert "ConnectionError <- ConnectionRefusedError: Connection refused" in caplog.text
 
 
 @patch("alertmanager_mcp_server.server.requests.request")
