@@ -5,6 +5,7 @@ import importlib
 import pytest
 import pytest_asyncio
 import requests
+import urllib3
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import alertmanager_mcp_server.server as server
@@ -51,6 +52,18 @@ def _http_error(status, reason):
     return response
 
 
+def _body_read_timeout():
+    """Requests raises ConnectionError when the body stalls after the headers."""
+    try:
+        try:
+            raise urllib3.exceptions.ReadTimeoutError(
+                None, "http://user:secret@am.internal", "Read timed out.")
+        except urllib3.exceptions.ReadTimeoutError as e:
+            raise requests.exceptions.ConnectionError(e)
+    except requests.exceptions.ConnectionError as e:
+        return e
+
+
 @pytest.mark.parametrize("outcome, message", [
     (_http_error(400, "Bad Request"),
      "Alertmanager rejected the request (400 Bad Request)"),
@@ -58,11 +71,17 @@ def _http_error(status, reason):
      "Alertmanager rejected the request (503 Service Unavailable)"),
     (_http_error(499, None),
      "Alertmanager rejected the request (499)"),
+    (_http_error(502, "Bad Gateway from secret.am.internal:9093"),
+     "Alertmanager rejected the request (502 Bad Gateway)"),
+    (_http_error(599, "secret am.internal"),
+     "Alertmanager rejected the request (599)"),
     (requests.exceptions.ConnectionError("http://user:secret@am.internal"),
      "Unable to connect to Alertmanager"),
     (requests.exceptions.ConnectTimeout("http://user:secret@am.internal"),
      "Unable to connect to Alertmanager"),
     (requests.exceptions.ReadTimeout("http://user:secret@am.internal"),
+     "Request to Alertmanager timed out"),
+    (_body_read_timeout(),
      "Request to Alertmanager timed out"),
     (requests.exceptions.JSONDecodeError("secret", "secret", 0),
      "Alertmanager returned an invalid response"),
