@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import hmac
+from http import HTTPStatus
 import os
 import logging
 import socket
@@ -22,6 +23,7 @@ from starlette.routing import Mount, Route
 import dotenv
 import requests
 import uvicorn
+from urllib3.exceptions import ReadTimeoutError
 
 logging.basicConfig(
     level=logging.INFO,
@@ -195,6 +197,55 @@ def url_join(base: str, path: str) -> str:
     return f"{base}/{path}"
 
 
+def is_read_timeout(error: BaseException) -> bool:
+    """Return True when the response stalled after the connection was made.
+
+    Requests raises ConnectionError, not ReadTimeout, when the body stalls
+    after the headers, so look for urllib3's ReadTimeoutError in the chain.
+    """
+    while error is not None:
+        if isinstance(error, ReadTimeoutError):
+            return True
+        error = error.__context__
+    return False
+
+
+def describe_request_error(error: requests.exceptions.RequestException) -> str:
+    """Return a message for the client without hosts, URLs or credentials."""
+    if isinstance(error, requests.exceptions.HTTPError):
+        # The reason phrase comes from the server or a proxy and can name
+        # internal hosts, so use the standard phrase for the code.
+        code = error.response.status_code
+        try:
+            status = f"{code} {HTTPStatus(code).phrase}"
+        except ValueError:
+            status = str(code)
+        return f"Alertmanager rejected the request ({status})"
+    if is_read_timeout(error):
+        return "Request to Alertmanager timed out"
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return "Unable to connect to Alertmanager"
+    if isinstance(error, requests.exceptions.Timeout):
+        return "Request to Alertmanager timed out"
+    if isinstance(error, requests.exceptions.JSONDecodeError):
+        return "Alertmanager returned an invalid response"
+    return "Request to Alertmanager failed"
+
+
+def summarize_error_chain(error: BaseException) -> str:
+    """Return the exception types and the OS error text, for the server log.
+
+    The exception messages are left out on purpose: they can contain the full
+    URL, with the query and any credentials in it.
+    """
+    names = [type(error).__name__]
+    while error.__context__ is not None:
+        error = error.__context__
+        names.append(type(error).__name__)
+    reason = getattr(error, "strerror", None)
+    return " <- ".join(names) + (f": {reason}" if reason else "")
+
+
 def make_request(method="GET", route="/", **kwargs):
     """Make HTTP request and return a requests.Response object.
 
@@ -215,6 +266,7 @@ def make_request(method="GET", route="/", **kwargs):
         The response from the Alertmanager API. This is a dictionary
         containing the response data.
     """
+    path = route
     try:
         route = url_join(config.url, route)
         auth = (
@@ -248,7 +300,10 @@ def make_request(method="GET", route="/", **kwargs):
             return {"message": "No data returned"}
         return result
     except requests.exceptions.RequestException as e:
-        return {"error": str(e)}
+        message = describe_request_error(e)
+        logger.error("%s %r failed: %s [%s]",
+                     method.upper(), path, message, summarize_error_chain(e))
+        return {"error": message}
 
 
 def validate_pagination_params(count: int, offset: int, max_count: int) -> tuple[int, int, Optional[str]]:
