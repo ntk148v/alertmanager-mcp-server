@@ -961,3 +961,31 @@ def test_make_request_empty_body_success(mock_request):
     mock_request.return_value = response
     result = server.make_request(method="DELETE", route="/api/v2/silence/abc123")
     assert result == {"status": "success", "status_code": 200}
+
+
+@pytest.mark.parametrize("value", ["abc", "1.5", "", "0", "-3"])
+def test_invalid_pagination_env_falls_back_to_default(monkeypatch, value):
+    """A typo in a pagination env var must not stop the server starting."""
+    monkeypatch.setenv("ALERTMANAGER_DEFAULT_ALERT_PAGE", value)
+    monkeypatch.setenv("ALERTMANAGER_MAX_ALERT_PAGE", value)
+    try:
+        importlib.reload(server)
+        assert server.DEFAULT_ALERT_PAGE == 10
+        assert server.MAX_ALERT_PAGE == 25
+    finally:
+        monkeypatch.delenv("ALERTMANAGER_DEFAULT_ALERT_PAGE", raising=False)
+        monkeypatch.delenv("ALERTMANAGER_MAX_ALERT_PAGE", raising=False)
+        importlib.reload(server)
+
+
+def test_valid_pagination_env_is_used(monkeypatch):
+    monkeypatch.setenv("ALERTMANAGER_DEFAULT_ALERT_PAGE", "7")
+    monkeypatch.setenv("ALERTMANAGER_MAX_ALERT_PAGE", "40")
+    try:
+        importlib.reload(server)
+        assert server.DEFAULT_ALERT_PAGE == 7
+        assert server.MAX_ALERT_PAGE == 40
+    finally:
+        monkeypatch.delenv("ALERTMANAGER_DEFAULT_ALERT_PAGE", raising=False)
+        monkeypatch.delenv("ALERTMANAGER_MAX_ALERT_PAGE", raising=False)
+        importlib.reload(server)
