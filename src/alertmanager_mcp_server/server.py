@@ -179,6 +179,31 @@ MAX_ALERT_GROUP_PAGE = env_positive_int(
     "ALERTMANAGER_MAX_ALERT_GROUP_PAGE", 5)
 
 
+def clamp_default_to_max(name: str, default: int, maximum: int) -> int:
+    """Keep a default page size from exceeding its max.
+
+    This can happen when the default is raised but the max var is typo'd
+    and falls back to a smaller value; without the clamp, every call
+    relying on the default would fail validation.
+    """
+    if default > maximum:
+        logger.warning(
+            "%s=%d exceeds its max %d, clamping to %d",
+            name, default, maximum, maximum)
+        return maximum
+    return default
+
+
+DEFAULT_SILENCE_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_SILENCE_PAGE", DEFAULT_SILENCE_PAGE,
+    MAX_SILENCE_PAGE)
+DEFAULT_ALERT_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_ALERT_PAGE", DEFAULT_ALERT_PAGE, MAX_ALERT_PAGE)
+DEFAULT_ALERT_GROUP_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_ALERT_GROUP_PAGE", DEFAULT_ALERT_GROUP_PAGE,
+    MAX_ALERT_GROUP_PAGE)
+
+
 def url_join(base: str, path: str) -> str:
     """Join a base URL with a path, preserving the base URL's path component.
 

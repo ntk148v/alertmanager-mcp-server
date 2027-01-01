@@ -989,3 +989,36 @@ def test_valid_pagination_env_is_used(monkeypatch):
         monkeypatch.delenv("ALERTMANAGER_DEFAULT_ALERT_PAGE", raising=False)
         monkeypatch.delenv("ALERTMANAGER_MAX_ALERT_PAGE", raising=False)
         importlib.reload(server)
+
+
+@pytest.mark.parametrize("default_env,default_value,max_env,max_value,"
+                         "default_attr,max_attr,expected", [
+    # Default raised, max typo'd so it falls back below the default.
+    ("ALERTMANAGER_DEFAULT_SILENCE_PAGE", "60",
+     "ALERTMANAGER_MAX_SILENCE_PAGE", "oops",
+     "DEFAULT_SILENCE_PAGE", "MAX_SILENCE_PAGE", 50),
+    ("ALERTMANAGER_DEFAULT_ALERT_PAGE", "30",
+     "ALERTMANAGER_MAX_ALERT_PAGE", "oops",
+     "DEFAULT_ALERT_PAGE", "MAX_ALERT_PAGE", 25),
+    ("ALERTMANAGER_DEFAULT_ALERT_GROUP_PAGE", "9",
+     "ALERTMANAGER_MAX_ALERT_GROUP_PAGE", "oops",
+     "DEFAULT_ALERT_GROUP_PAGE", "MAX_ALERT_GROUP_PAGE", 5),
+    # Both valid, but the default is still above the max.
+    ("ALERTMANAGER_DEFAULT_ALERT_PAGE", "30",
+     "ALERTMANAGER_MAX_ALERT_PAGE", "20",
+     "DEFAULT_ALERT_PAGE", "MAX_ALERT_PAGE", 20),
+])
+def test_default_page_clamped_to_max(monkeypatch, default_env, default_value,
+                                     max_env, max_value, default_attr,
+                                     max_attr, expected):
+    """A default above its max would fail validation on every call."""
+    monkeypatch.setenv(default_env, default_value)
+    monkeypatch.setenv(max_env, max_value)
+    try:
+        importlib.reload(server)
+        assert getattr(server, max_attr) == expected
+        assert getattr(server, default_attr) == expected
+    finally:
+        monkeypatch.delenv(default_env, raising=False)
+        monkeypatch.delenv(max_env, raising=False)
+        importlib.reload(server)
