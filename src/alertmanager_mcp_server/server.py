@@ -144,17 +144,64 @@ def require_auth(app):
         await app(scope, receive, send)
     return wrapper
 
+
+def env_positive_int(name: str, default: int) -> int:
+    """Read a positive int from the environment, falling back to `default`.
+
+    A typo (non-numeric, zero or negative) must not stop the server from
+    starting, mirroring the existing MCP_PORT handling in run_server().
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning(
+            "Invalid %s value %r, falling back to %d", name, raw, default)
+        return default
+    if value < 1:
+        logger.warning(
+            "Invalid %s value %r, falling back to %d", name, raw, default)
+        return default
+    return value
+
+
 # Pagination defaults and limits (configurable via environment variables)
-DEFAULT_SILENCE_PAGE = int(os.environ.get(
-    "ALERTMANAGER_DEFAULT_SILENCE_PAGE", "10"))
-MAX_SILENCE_PAGE = int(os.environ.get("ALERTMANAGER_MAX_SILENCE_PAGE", "50"))
-DEFAULT_ALERT_PAGE = int(os.environ.get(
-    "ALERTMANAGER_DEFAULT_ALERT_PAGE", "10"))
-MAX_ALERT_PAGE = int(os.environ.get("ALERTMANAGER_MAX_ALERT_PAGE", "25"))
-DEFAULT_ALERT_GROUP_PAGE = int(os.environ.get(
-    "ALERTMANAGER_DEFAULT_ALERT_GROUP_PAGE", "3"))
-MAX_ALERT_GROUP_PAGE = int(os.environ.get(
-    "ALERTMANAGER_MAX_ALERT_GROUP_PAGE", "5"))
+DEFAULT_SILENCE_PAGE = env_positive_int(
+    "ALERTMANAGER_DEFAULT_SILENCE_PAGE", 10)
+MAX_SILENCE_PAGE = env_positive_int("ALERTMANAGER_MAX_SILENCE_PAGE", 50)
+DEFAULT_ALERT_PAGE = env_positive_int("ALERTMANAGER_DEFAULT_ALERT_PAGE", 10)
+MAX_ALERT_PAGE = env_positive_int("ALERTMANAGER_MAX_ALERT_PAGE", 25)
+DEFAULT_ALERT_GROUP_PAGE = env_positive_int(
+    "ALERTMANAGER_DEFAULT_ALERT_GROUP_PAGE", 3)
+MAX_ALERT_GROUP_PAGE = env_positive_int(
+    "ALERTMANAGER_MAX_ALERT_GROUP_PAGE", 5)
+
+
+def clamp_default_to_max(name: str, default: int, maximum: int) -> int:
+    """Keep a default page size from exceeding its max.
+
+    This can happen when the default is raised but the max var is typo'd
+    and falls back to a smaller value; without the clamp, every call
+    relying on the default would fail validation.
+    """
+    if default > maximum:
+        logger.warning(
+            "%s=%d exceeds its max %d, clamping to %d",
+            name, default, maximum, maximum)
+        return maximum
+    return default
+
+
+DEFAULT_SILENCE_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_SILENCE_PAGE", DEFAULT_SILENCE_PAGE,
+    MAX_SILENCE_PAGE)
+DEFAULT_ALERT_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_ALERT_PAGE", DEFAULT_ALERT_PAGE, MAX_ALERT_PAGE)
+DEFAULT_ALERT_GROUP_PAGE = clamp_default_to_max(
+    "ALERTMANAGER_DEFAULT_ALERT_GROUP_PAGE", DEFAULT_ALERT_GROUP_PAGE,
+    MAX_ALERT_GROUP_PAGE)
 
 
 def url_join(base: str, path: str) -> str:
